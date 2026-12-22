@@ -18,6 +18,11 @@ from urllib.parse import urlparse
 import requests
 from requests.exceptions import RequestException
 
+# Some sites answer automated requests with these codes even when the page
+# exists (LinkedIn sends 999, rate limiters send 429). They are reported as
+# skipped instead of failing the weekly check.
+BOT_BLOCK_STATUSES = frozenset({429, 999})
+
 # Handle both direct script execution and module import
 if __package__ is None or __package__ == "":
     # Direct script execution - add parent to path
@@ -133,6 +138,13 @@ class LinkValidator:
                 if response.status_code >= 400:
                     response = self.session.get(
                         url, timeout=self.config.timeout, allow_redirects=True
+                    )
+
+                if response.status_code in BOT_BLOCK_STATUSES:
+                    return ValidationResult(
+                        url,
+                        True,
+                        f"HTTP {response.status_code} (bot check, skipped)",
                     )
 
                 is_valid = response.status_code < 400

@@ -1,11 +1,14 @@
 name: Link Validation
 
 on:
-  # Check links on PR
+  # Check links and run the tool's tests on PRs that touch them
   pull_request:
     paths:
-      - 'README.md'
       - '**.md'
+      - 'tools/**'
+      - 'tests/**'
+      - 'requirements*.txt'
+      - '.github/workflows/link-check.yml'
 
   # Check links weekly
   schedule:
@@ -18,7 +21,7 @@ jobs:
   validate-links:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    
+
     permissions:
       contents: read
 
@@ -26,21 +29,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Python 3.9 is no longer available on the current Ubuntu runner, which
+      # made every run fail before any link was checked.
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.9'
+          python-version: '3.12'
 
       - name: Install dependencies
-        run: |
-          pip install requests
+        run: pip install -r requirements.txt pytest
+
+      - name: Run tests
+        run: python -m pytest -q
 
       - name: Validate links in README
-        run: |
-          python tools/validate_links.py README.md
-
-      - name: Report results
-        if: failure()
-        run: |
-          echo "Link validation failed. Please check the logs above for broken links."
-          exit 1
+        run: python tools/validate_links.py README.md
