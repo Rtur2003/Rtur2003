@@ -5,10 +5,39 @@ Covers URL extraction, validation logic, HTTP schemes, and error handling.
 """
 
 from pathlib import Path
+from typing import Optional
 
 import pytest
+import requests
 
+from tools import validate_links
 from tools.validate_links import LinkValidator, ValidationResult
+
+
+class FakeResponse:
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+
+
+class FakeSession:
+    """Stands in for requests.Session so the tests need no network."""
+
+    def __init__(
+        self, head: int = 200, get: int = 200, error: Optional[Exception] = None
+    ) -> None:
+        self.head_code = head
+        self.get_code = get
+        self.error = error
+        self.calls = 0
+
+    def head(self, url: str, **kwargs: object) -> FakeResponse:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return FakeResponse(self.head_code)
+
+    def get(self, url: str, **kwargs: object) -> FakeResponse:
+        return FakeResponse(self.get_code)
 
 
 class TestLinkValidator:
@@ -55,19 +84,44 @@ class TestLinkValidator:
         assert not validator._is_http_url("ftp://files.example.com")
 
     def test_validate_valid_url(self) -> None:
-        """Test validation of a known valid URL."""
+        """A 200 answer is valid (no network: the session is faked)."""
         validator = LinkValidator()
+        validator.session = FakeSession(head=200)
         result = validator.validate_url("https://github.com")
         assert isinstance(result, ValidationResult)
         assert result.is_valid
-        assert "HTTP" in result.status_message
+        assert result.status_message == "HTTP 200"
 
-    def test_validate_invalid_url(self) -> None:
-        """Test validation of a non-existent URL."""
+    def test_validate_invalid_url(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Connection errors are retried, then reported as invalid."""
+        monkeypatch.setattr(validate_links.time, "sleep", lambda s: None)
         validator = LinkValidator()
+        error = requests.exceptions.ConnectionError()
+        validator.session = FakeSession(error=error)
         result = validator.validate_url("https://thisshouldnotexist12345.com")
-        assert isinstance(result, ValidationResult)
         assert not result.is_valid
+        assert result.status_message == "Error: ConnectionError"
+        assert validator.session.calls == validator.config.max_retries
+
+    def test_head_rejected_falls_back_to_get(self) -> None:
+        validator = LinkValidator()
+        validator.session = FakeSession(head=405, get=200)
+        assert validator.validate_url("https://example.com").is_valid
+
+    def test_not_found_is_invalid(self) -> None:
+        validator = LinkValidator()
+        validator.session = FakeSession(head=404, get=404)
+        result = validator.validate_url("https://github.com/someone/private-repo")
+        assert not result.is_valid
+        assert result.status_message == "HTTP 404"
+
+    @pytest.mark.parametrize("code", [429, 999])
+    def test_bot_blocking_answers_are_skipped(self, code: int) -> None:
+        validator = LinkValidator()
+        validator.session = FakeSession(head=code, get=code)
+        result = validator.validate_url("https://tr.linkedin.com/in/someone")
+        assert result.is_valid
+        assert "skipped" in result.status_message
 
     def test_validate_empty_url(self) -> None:
         """Test validation of empty URL."""
