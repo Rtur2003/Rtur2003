@@ -1,6 +1,6 @@
 # Hasan Arthur Altuntaş
 
-Computer engineering student based in Turkey. I build web applications, Python tools for audio and data analysis, and occasional hardware projects.
+Computer engineering graduate based in Turkey. I build web applications, Python tools for audio and data analysis, and occasional hardware projects.
 
 I also compose instrumental music, released on [Spotify](https://open.spotify.com/intl-tr/artist/6D5NDnftFDOelT5ssMe0ef) and [YouTube](https://www.youtube.com/@HasanArthurAltunta%C5%9F).
 
